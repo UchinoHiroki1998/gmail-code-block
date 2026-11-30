@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Gmail Code Block — 動作確認用モック</title>
+<style>
+  body { font-family: Arial, sans-serif; background: #f6f8fc; margin: 0; padding: 24px; }
+  h1 { font-size: 16px; }
+  .compose { width: 640px; background: #fff; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.15); margin-bottom: 24px; }
+  .compose .head { background: #f2f6fc; padding: 10px 14px; border-radius: 8px 8px 0 0; font-size: 14px; }
+  .Am { min-height: 160px; padding: 12px 14px; outline: none; font-size: 14px; }
+  table.toolbar { width: 100%; border-top: 1px solid #eee; }
+  .send { background: #0b57d0; color: #fff; border-radius: 18px; padding: 8px 20px; display: inline-block; }
+  .bAK .icon { display: inline-block; width: 20px; height: 20px; margin: 4px 12px 4px 0; font-size: 14px; vertical-align: middle; }
+  #sent { background: #fff; padding: 12px; border-radius: 8px; }
+</style>
+</head>
+<body>
+  <h1>モック作成画面（Gmail の DOM 構造を模したもの）</h1>
+  <div id="composes">
+    <div class="compose">
+      <div class="head">新規メッセージ</div>
+      <div class="Am Al editable" contenteditable="true" g_editable="true" role="textbox">
+        <div>お疲れさまです。以下のコードを確認してください。</div><div><br></div>
+      </div>
+      <table class="toolbar"><tbody><tr class="btC"><td><span class="send">送信</span></td><td style="padding-left:12px"><div class="bAK"><div role="button" class="icon">📎</div><div role="button" class="icon">🔗</div><div role="button" class="icon">😊</div></div></td><td style="width:100%"></td></tr></tbody></table>
+    </div>
+  </div>
+  <button id="add">作成画面をもう1つ開く（後から出現するケース）</button>
+  <button id="dump">本文HTMLを下に表示</button>
+  <h1>本文HTML</h1>
+  <div id="sent"></div>
+
+  <script src="../lib/highlight.min.js"></script>
+  <script src="../lib/dockerfile.min.js"></script>
+  <script src="../src/content.js"></script>
+  <script>
+    document.getElementById('add').onclick = () => {
+      const first = document.querySelector('.compose');
+      const copy = first.cloneNode(true);
+      copy.querySelectorAll('.gcb-cell, .gcb-button').forEach((e) => e.remove());
+      copy.querySelector('.Am').innerHTML = '<div><br></div>';
+      document.getElementById('composes').append(copy);
+    };
+    document.getElementById('dump').onclick = () => {
+      document.getElementById('sent').textContent = document.querySelector('.Am').innerHTML;
+    };
+  </script>
+</body>
+</html>
