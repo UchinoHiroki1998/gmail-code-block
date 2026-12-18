@@ -285,9 +285,8 @@
     return { table, language };
   }
 
-  // 既存ブロックからコードを取り出す（編集用）
-  function extractBlock(table) {
-    const codeCell = table.querySelector('td[data-gcb-code]') || table.querySelector('tr:last-child td');
+  /** コードのセルから元のコードを取り出す（<br> は改行、&nbsp; は半角スペースに戻す） */
+  function extractCode(cell) {
     let code = '';
     const walk = (node) => {
       for (const child of node.childNodes) {
@@ -295,17 +294,23 @@
           code += child.data.replace(/ /g, ' ');
         } else if (child.nodeName === 'BR') {
           code += '\n';
-        } else if (child.nodeType === Node.ELEMENT_NODE) {
+        } else if (child.nodeType === Node.ELEMENT_NODE && !child.classList.contains('gcb-copy')) {
           const isBlock = /^(DIV|P)$/.test(child.nodeName);
           if (isBlock && code && !code.endsWith('\n')) code += '\n';
           walk(child);
         }
       }
     };
-    if (codeCell) walk(codeCell);
+    walk(cell);
+    return code.replace(/\s+$/, '');
+  }
+
+  // 既存ブロックからコードを取り出す（編集用）
+  function extractBlock(table) {
+    const codeCell = table.querySelector('td[data-gcb-code]') || table.querySelector('tr:last-child td');
     const captionCell = table.querySelector('td[data-gcb-caption]');
     return {
-      code: code.replace(/\s+$/, ''),
+      code: codeCell ? extractCode(codeCell) : '',
       lang: table.getAttribute('data-gcb') || 'auto',
       theme: table.getAttribute('data-gcb-theme') || null,
       caption: captionCell ? captionCell.getAttribute('data-gcb-caption') : '',
@@ -868,14 +873,108 @@
     }
   }
 
+  // --- 表示中のメールのコピーボタン --------------------------------------------
+
+  // 受信したメールでは Gmail が data-* 属性を落とすことがあるので、
+  // buildBlock() が付けるインライン style でもコードのセルを見分ける。
+  function isCodeCell(td) {
+    if (td.hasAttribute('data-gcb-code')) return true;
+    return td.style.whiteSpace === 'pre-wrap' && td.style.fontFamily.includes('SFMono-Regular');
+  }
+
+  function svgIcon(d) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '16');
+    svg.setAttribute('height', '16');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('style', 'display:block;fill:currentColor;pointer-events:none;');
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+    return svg;
+  }
+  const COPY_ICON = 'M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11v14z';
+  const DONE_ICON = 'M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z';
+
+  async function writeClipboard(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      const ta = h('textarea', { style: 'position:fixed;top:0;left:0;opacity:0;' });
+      ta.value = text;
+      document.body.append(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    }
+  }
+
+  function makeCopyButton(cell) {
+    const label = 'コードをコピー';
+    const btn = h('div', {
+      role: 'button',
+      tabindex: '0',
+      class: 'gcb-copy',
+      'data-tooltip': label,
+      'aria-label': label,
+      style: 'position:absolute;top:6px;right:6px;padding:4px;border-radius:4px;cursor:pointer;' +
+        'user-select:none;color:inherit;opacity:.55;line-height:0;transition:opacity .15s,background-color .15s;',
+    }, svgIcon(COPY_ICON));
+
+    const hover = (on) => {
+      btn.style.opacity = on ? '1' : '.55';
+      btn.style.backgroundColor = on ? 'rgba(127,127,127,.18)' : '';
+    };
+    btn.addEventListener('mouseenter', () => hover(true));
+    btn.addEventListener('mouseleave', () => hover(false));
+
+    let timer;
+    const activate = async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const ok = await writeClipboard(extractCode(cell));
+      const done = ok ? 'コピーしました' : 'コピーできませんでした';
+      btn.replaceChildren(svgIcon(ok ? DONE_ICON : COPY_ICON));
+      btn.setAttribute('aria-label', done);
+      btn.setAttribute('data-tooltip', done);
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        btn.replaceChildren(svgIcon(COPY_ICON));
+        btn.setAttribute('aria-label', label);
+        btn.setAttribute('data-tooltip', label);
+      }, 1500);
+    };
+    // Gmail がメッセージのクリック（折りたたみなど）として扱わないよう止める
+    btn.addEventListener('mousedown', (e) => e.stopPropagation());
+    btn.addEventListener('click', activate);
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') activate(e);
+    });
+    return btn;
+  }
+
+  function attachCopyButtons() {
+    for (const cell of document.querySelectorAll('td[data-gcb-code], td[style*="pre-wrap"]')) {
+      // 作成中の本文に入れると、ボタンが送信するメールに混ざる
+      if (cell.closest('[contenteditable="true"]')) continue;
+      if (!isCodeCell(cell) || cell.querySelector(':scope > .gcb-copy')) continue;
+      cell.style.position = 'relative';
+      cell.append(makeCopyButton(cell));
+    }
+  }
+
   let scanQueued = false;
   const observer = new MutationObserver(() => {
     if (scanQueued) return;
     scanQueued = true;
-    requestAnimationFrame(() => { scanQueued = false; attachButtons(); });
+    requestAnimationFrame(() => { scanQueued = false; attachButtons(); attachCopyButtons(); });
   });
   observer.observe(document.body, { childList: true, subtree: true });
   attachButtons();
+  attachCopyButtons();
 
   // --- ショートカット（ツールバーが見つからない場合の保険にもなる） --------------
 
@@ -890,5 +989,5 @@
   }, true);
 
   // テストページ用に公開（Gmail 上では使わない）
-  window.__gmailCodeBlock = { buildBlock, extractBlock, openFor };
+  window.__gmailCodeBlock = { buildBlock, extractBlock, extractCode, openFor };
 })();
